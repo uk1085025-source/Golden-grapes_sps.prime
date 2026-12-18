@@ -1,0 +1,297 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>GRAPES SPS — Dual-Box 144H Wi-Fi Telemetry Monitor</title>
+  <link rel="stylesheet" href="style.css" />
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+</head>
+<body>
+  <div class="monitor-shell">
+    <!-- 1. TOP STATUS HEADER -->
+    <header class="top-bar">
+      <div class="top-left">
+        <span class="sps-badge">SPS</span>
+        <span id="topStatusBanner" class="telemetry-banner disconnected">
+          AWAITING Wi-Fi CONNECTION | CHECK ESP32 ON NETWORK "Night"
+        </span>
+      </div>
+      <div class="top-center">
+        <span id="cloudStatusText" class="muted">Wi-Fi MODE: INITIALIZING</span>
+        <span class="sep">|</span>
+        <span id="espConnBadge" class="status-offline">ESP32: DISCONNECTED</span>
+        <span class="sep">|</span>
+        <span id="wifiSignalBadge" class="muted">SSID: Night • RSSI: -- dBm</span>
+        <span class="sep">|</span>
+        <span id="espIpText" class="muted">IP: 192.168.8.109</span>
+      </div>
+      <div class="top-right">
+        <span id="topClockDisplay" class="clock-text">--:--:--</span>
+      </div>
+    </header>
+
+    <!-- OPTIONAL HTTPS MIXED-CONTENT WARNING BANNER -->
+    <div id="httpsWarningBar" class="https-warning" style="display:none;"></div>
+
+    <!-- 2. EXPERIMENT TIMER & HARDWARE CONTROLS -->
+    <section class="timer-bar">
+      <div class="timer-left">
+        <div class="timer-label">EXPERIMENT TIMER (144H / 6-DAY RUN • 12x12H + 6x24H + 144H • 114 CHARTS)</div>
+        <div class="timer-readout-row">
+          <span id="uiStopwatchDisplay" class="timer-digits offline">00:00:00</span>
+          <span id="uiTimerStatePill" class="state-pill offline">AWAITING Wi-Fi</span>
+        </div>
+      </div>
+      <div class="timer-controls">
+        <button id="btnStartResume" class="ctrl-btn btn-green" onclick="sendHardwareCommand('START')">▶ START</button>
+        <button id="btnPauseExp" class="ctrl-btn btn-amber" onclick="sendHardwareCommand('PAUSE')">⏸ PAUSE</button>
+        <button id="btnResetExp" class="ctrl-btn btn-red" onclick="sendHardwareCommand('RESET')">↺ RESET</button>
+        <button id="btnTareScale" class="ctrl-btn btn-cyan" onclick="sendHardwareCommand('TARE')">⚖ TARE 0g</button>
+      </div>
+    </section>
+
+    <!-- 3. EXPERIMENT METADATA BAR -->
+    <section class="meta-bar">
+      <div class="meta-group">
+        <span class="meta-lbl">EXP:</span>
+        <span id="expIdDisplay" class="exp-box">EXP_AWAITING_WIFI</span>
+
+        <span class="meta-lbl">MODE:</span>
+        <span id="metaMode" class="meta-val cyan">Wi-Fi TELEMETRY</span>
+
+        <span class="meta-lbl">BLOCK:</span>
+        <span id="metaBlock" class="meta-val white">01/12 (0.00h / 144.0h)</span>
+
+        <span class="meta-lbl">VIEW:</span>
+        <span id="metaPeriod" class="meta-val yellow">LIVE STREAM</span>
+      </div>
+      <div class="meta-right">
+        <span id="relayBadge" class="muted" style="margin-right:10px;">MIST:OFF | COOL:OFF | FAN:OFF</span>
+        <span id="tgSyncBadge" class="status-offline">DUAL-BOX: OFFLINE</span>
+      </div>
+    </section>
+
+    <!-- 4. SIX REAL-TIME TELEMETRY CHANNELS -->
+    <main class="channels-grid">
+      <!-- Channel 1: MASS -->
+      <div class="channel-row">
+        <div class="chart-pane">
+          <div class="chart-header">
+            <span class="ch-title green">MASS</span>
+            <span class="ch-sub">grams (HX711 Load Cell • 12x12H + 6x24H + 144H Final PNG)</span>
+          </div>
+          <canvas id="canvasMass"></canvas>
+          <div id="noSignalMass" class="no-signal-overlay">CONNECT ESP32 VIA Wi-Fi TO READ HX711 LOAD CELL</div>
+        </div>
+        <div class="readout-pane">
+          <div class="ro-top green"><span>MASS</span><span>g</span></div>
+          <div id="valMass" class="ro-value green">---</div>
+          <div class="ro-foot">
+            <div id="valInitMass">INIT: ---</div>
+            <div id="valMinMass">MIN: ---</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Channel 2: MASS LOSS -->
+      <div class="channel-row">
+        <div class="chart-pane">
+          <div class="chart-header">
+            <span class="ch-title cyan">MASS LOSS</span>
+            <span class="ch-sub">% (12x12H + 6x24H + 144H Final PNG)</span>
+          </div>
+          <canvas id="canvasLoss"></canvas>
+          <div id="noSignalLoss" class="no-signal-overlay">AWAITING INITIAL SAMPLE MASS LOCK</div>
+        </div>
+        <div class="readout-pane">
+          <div class="ro-top cyan"><span>LOSS %</span><span>%</span></div>
+          <div id="valLoss" class="ro-value cyan">---</div>
+          <div class="ro-foot">
+            <div>MAX: 100</div>
+            <div id="valLossGrams">-0.0g</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Channel 3: SMART BOX HUMIDITY -->
+      <div class="channel-row">
+        <div class="chart-pane">
+          <div class="chart-header">
+            <span class="ch-title magenta">SMART BOX — FACTOR 1: HUMIDITY</span>
+            <span class="ch-sub">%RH (12x12H + 6x24H + 144H Final PNG)</span>
+          </div>
+          <canvas id="canvasHumidity"></canvas>
+          <div id="noSignalHumidity" class="no-signal-overlay">AWAITING SMART BOX DHT SENSOR (GPIO 18)</div>
+        </div>
+        <div class="readout-pane">
+          <div class="ro-top magenta"><span>RH %</span><span>%RH</span></div>
+          <div id="valHumidity" class="ro-value magenta">---</div>
+          <div class="ro-foot">
+            <div>HI: 100</div>
+            <div id="valBlockRight">BLK 01/12</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Channel 4: SMART BOX TEMPERATURE -->
+      <div class="channel-row">
+        <div class="chart-pane">
+          <div class="chart-header">
+            <span class="ch-title yellow">SMART BOX — FACTOR 2: TEMPERATURE</span>
+            <span class="ch-sub">°C (12x12H + 6x24H + 144H Final PNG)</span>
+          </div>
+          <canvas id="canvasTemp"></canvas>
+          <div id="noSignalTemp" class="no-signal-overlay">AWAITING SMART BOX DHT SENSOR (GPIO 18)</div>
+        </div>
+        <div class="readout-pane">
+          <div class="ro-top yellow"><span>TEMP °C</span><span>°C</span></div>
+          <div id="valTemp" class="ro-value yellow">---</div>
+          <div class="ro-foot">
+            <div>HI: 65</div>
+            <div>LO: 15</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Channel 5: CONTROL BOX HUMIDITY -->
+      <div class="channel-row">
+        <div class="chart-pane">
+          <div class="chart-header">
+            <span class="ch-title teal">CONTROL BOX — FACTOR 1: HUMIDITY</span>
+            <span class="ch-sub">%RH (12x12H + 6x24H + 144H Final PNG)</span>
+          </div>
+          <canvas id="canvasCtrlHumidity"></canvas>
+          <div id="noSignalCtrlHumidity" class="no-signal-overlay">AWAITING CONTROL BOX DHT SENSOR (GPIO 19)</div>
+        </div>
+        <div class="readout-pane">
+          <div class="ro-top teal"><span>RH %</span><span>%RH</span></div>
+          <div id="valCtrlHumidity" class="ro-value teal">---</div>
+          <div class="ro-foot">
+            <div>HI: 100</div>
+            <div>CTRL BOX</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Channel 6: CONTROL BOX TEMPERATURE -->
+      <div class="channel-row">
+        <div class="chart-pane">
+          <div class="chart-header">
+            <span class="ch-title orange">CONTROL BOX — FACTOR 2: TEMPERATURE</span>
+            <span class="ch-sub">°C (12x12H + 6x24H + 144H Final PNG)</span>
+          </div>
+          <canvas id="canvasCtrlTemp"></canvas>
+          <div id="noSignalCtrlTemp" class="no-signal-overlay">AWAITING CONTROL BOX DHT SENSOR (GPIO 19)</div>
+        </div>
+        <div class="readout-pane">
+          <div class="ro-top orange"><span>TEMP °C</span><span>°C</span></div>
+          <div id="valCtrlTemp" class="ro-value orange">---</div>
+          <div class="ro-foot">
+            <div>HI: 65</div>
+            <div>LO: 15</div>
+          </div>
+        </div>
+      </div>
+    </main>
+
+    <!-- 5. BOTTOM SOFTKEYS BAR -->
+    <footer class="bottom-bar">
+      <button class="softkey active" data-period="LIVE" onclick="setGraphPeriod('LIVE', this)">LIVE</button>
+      <button class="softkey" data-period="12H" onclick="setGraphPeriod('12H', this)">12H (12x)</button>
+      <button class="softkey" data-period="24H" onclick="setGraphPeriod('24H', this)">24H (6x)</button>
+      <button class="softkey" data-period="144H" onclick="setGraphPeriod('144H', this)">144H (FINAL)</button>
+      <button id="btnPngCharts" class="softkey green-key" onclick="openPngGalleryModal()">PNG CHARTS (19/F)</button>
+      <button class="softkey green-key" onclick="downloadAll144hZip()">SAVE PNG ZIP</button>
+      <button class="softkey" onclick="exportCsvData()">EXPORT CSV</button>
+      <button id="btnWifiSetup" class="softkey purple-key" onclick="openWifiModal()">📶 Wi-Fi SETUP</button>
+      <button class="softkey blue-key" onclick="openPinoutModal()">WIRING / CAL</button>
+    </footer>
+  </div>
+
+  <!-- PNG GALLERY MODAL -->
+  <div id="pngModal" class="modal-backdrop">
+    <div class="modal-card">
+      <div class="modal-head">
+        <span id="pngModalTitle">144-Hour Telemetry PNG Archive (12×12H + 6×24H + 144H Final per Factor)</span>
+        <button class="close-btn" onclick="closePngGalleryModal()">✕</button>
+      </div>
+      <div id="pngFilterTabs" class="gallery-tabs"></div>
+      <div id="pngGridContainer" class="png-grid"></div>
+    </div>
+  </div>
+
+  <!-- Wi-Fi CONFIGURATION MODAL -->
+  <div id="wifiModal" class="modal-backdrop">
+    <div class="modal-card" style="max-width:680px;">
+      <div class="modal-head">
+        <span>ESP32 Wi-Fi CONNECTION & REMOTE NETWORK SETTINGS</span>
+        <button class="close-btn" onclick="closeWifiModal()">✕</button>
+      </div>
+      <div class="modal-body-pad">
+        <div class="cfg-box">
+          <div class="cfg-title">1. Connect Dashboard to ESP32 IP (or mDNS)</div>
+          <div class="cfg-row">
+            <input id="espHostInput" type="text" placeholder="192.168.8.109 or grapes-sps.local" value="192.168.8.109" />
+            <button class="ctrl-btn btn-cyan" onclick="applyEsp32Host()">CONNECT IP</button>
+            <button class="ctrl-btn btn-green" onclick="autoScanEsp32()">🔍 AUTO-FIND</button>
+          </div>
+          <div id="wifiStatusSummary" class="cfg-note">Status: Waiting for ESP32...</div>
+        </div>
+
+        <div class="cfg-box">
+          <div class="cfg-title">2. Change ESP32 Wi-Fi Network Remotely (Saved to Flash)</div>
+          <div class="cfg-row">
+            <input id="newWifiSsid" type="text" placeholder="New SSID (e.g. Night)" />
+            <input id="newWifiPass" type="text" placeholder="Password (2.4 GHz)" />
+            <button class="ctrl-btn btn-amber" onclick="updateEsp32WifiCreds()">UPDATE Wi-Fi</button>
+          </div>
+          <div class="cfg-row" style="margin-top:6px;">
+            <button class="ctrl-btn btn-red" onclick="sendHardwareCommand('WIFI:DEFAULT')">↺ RESET TO Night</button>
+            <button class="ctrl-btn btn-cyan" onclick="openEspDirectPage()">🌐 OPEN ESP32 PAGE</button>
+          </div>
+        </div>
+
+        <div class="cfg-box">
+          <div class="cfg-title">3. Optional HTTP Push to Python Server (server.py)</div>
+          <div class="cfg-row">
+            <input id="pushUrlInput" type="text" placeholder="http://192.168.8.100:5000/api/push" />
+            <button class="ctrl-btn btn-cyan" onclick="applyPushUrl()">SET PUSH</button>
+            <button class="ctrl-btn btn-red" onclick="sendHardwareCommand('SERVER:OFF')">DISABLE</button>
+          </div>
+          <div id="pushHintNote" class="cfg-note">Direct pull works automatically. Push is useful if router DHCP changes ESP32 IP.</div>
+        </div>
+
+        <div id="wifiModalMsg" class="cfg-feedback"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- WIRING & CALIBRATION MODAL -->
+  <div id="pinoutModal" class="modal-backdrop">
+    <div class="modal-card" style="max-width:740px;">
+      <div class="modal-head">
+        <span>ESP32 DUAL-BOX HARDWARE WIRING & CALIBRATION</span>
+        <button class="close-btn" onclick="closePinoutModal()">✕</button>
+      </div>
+      <div class="modal-body-pad" style="line-height:1.8;">
+        <p><strong>1. HX711 Load Cell (Mass):</strong> DT → <code>GPIO 4</code> | SCK → <code>GPIO 5</code> | VCC → <code>3.3V</code> | GND → <code>GND</code></p>
+        <p><strong>2. Smart Box DHT:</strong> DATA → <code>GPIO 18</code> (10kΩ pull-up to 3.3V if bare 4-pin) | VCC → <code>3.3V</code> | GND → <code>GND</code></p>
+        <p><strong>3. Control Box DHT:</strong> DATA → <code>GPIO 19</code> (10kΩ pull-up to 3.3V if bare 4-pin) | VCC → <code>3.3V</code> | GND → <code>GND</code></p>
+        <p><strong>4. DHT Sensor Type:</strong> Firmware uses <code>DHT22</code> (white) by default. If you have blue <code>DHT11</code> sensors, change <code>#define DHT_TYPE DHT22</code> to <code>DHT11</code> in the <code>.ino</code> file.</p>
+        <p><strong>5. Smart Box Relays:</strong> Mist → <code>GPIO 25</code> | Cooler → <code>GPIO 26</code> | Fan → <code>GPIO 27</code></p>
+        <hr style="border-color:#1b2536; margin:12px 0;" />
+        <div class="cfg-row">
+          <span style="min-width:160px;">HX711 Scale Factor:</span>
+          <input id="calFactorInput" type="number" step="0.1" value="420.5" style="max-width:150px;" />
+          <button class="ctrl-btn btn-cyan" onclick="sendCalibration()">APPLY CAL</button>
+          <button class="ctrl-btn btn-green" onclick="sendHardwareCommand('INIT_MASS')">📌 LOCK INIT MASS</button>
+        </div>
+        <div id="calFeedback" class="cfg-feedback"></div>
+      </div>
+    </div>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>
